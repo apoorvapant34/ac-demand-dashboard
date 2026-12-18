@@ -1,0 +1,13 @@
+{
+  "test_weeks": 26,
+  "horizon": 52,
+  "include_sarima": true,
+  "arima_order": [
+    2,
+    1,
+    0
+  ],
+  "n_obs": 261,
+  "last_date": "2026-12-06",
+  "checksum": 8897.0
+}

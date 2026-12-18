@@ -100,13 +100,43 @@ if series is None:
 st.sidebar.subheader("2 · Modelling")
 test_weeks = st.sidebar.slider("Hold-out test period (weeks)", 13, 52, 26, step=1)
 horizon = st.sidebar.slider("Forecast horizon (weeks)", 12, 52, 52, step=4)
-include_sarima = st.sidebar.checkbox("Include SARIMA (slower, ~15 s)", True)
+include_sarima = st.sidebar.checkbox("Include SARIMA", True)
+st.sidebar.caption("Default settings load saved results instantly. Changing them refits every model, "
+                   "which can take a minute on the free Streamlit server.")
 
 
 @st.cache_data(show_spinner=False)
 def cached_pipeline(values, index, test_weeks, horizon, include_sarima):
     s = pd.Series(list(values), index=pd.DatetimeIndex(pd.to_datetime(list(index)), freq="W-SUN"), name="AC", dtype=float)
+    pre = load_precomputed(s, test_weeks, horizon, include_sarima)
+    if pre is not None:
+        return pre
     return F.run_pipeline(s, test_weeks, horizon, include_sarima)
+
+
+def load_precomputed(s, test_weeks, horizon, include_sarima, folder="data/precomputed"):
+    """Results saved by precompute.py. Used only when the data and settings match exactly,
+    so the dashboard opens instantly without refitting every model on start-up."""
+    try:
+        meta = json.load(open(f"{folder}/meta.json"))
+        if (meta["test_weeks"], meta["horizon"], meta["include_sarima"]) != (test_weeks, horizon, include_sarima):
+            return None
+        if meta["n_obs"] != len(s) or meta["last_date"] != s.index[-1].strftime("%Y-%m-%d") \
+                or abs(meta["checksum"] - float(s.sum())) > 1e-6:
+            return None
+        read = lambda f: pd.read_csv(f"{folder}/{f}", index_col="date", parse_dates=["date"])
+        test_preds, forecast = read("test_preds.csv"), read("forecast.csv")
+        test_preds.index.freq = forecast.index.freq = "W-SUN"
+        return {
+            "train": s.iloc[:-test_weeks],
+            "test": s.iloc[-test_weeks:],
+            "test_preds": test_preds,
+            "comparison": pd.read_csv(f"{folder}/comparison.csv"),
+            "forecast": forecast,
+            "arima_order": tuple(meta["arima_order"]),
+        }
+    except Exception:
+        return None
 
 
 @st.cache_data(show_spinner=False)
